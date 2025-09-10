@@ -1,6 +1,8 @@
 from Game import Game
-from net import Alpha0_Node
-import net as net
+# from net import Alpha0_Node
+# import net as net
+from net_tf import Alpha0_Node
+import net_tf as net
 import json
 import numpy as np
 

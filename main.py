@@ -1,4 +1,4 @@
-from net import Alpha0_Node
+from net_tf import Alpha0_Node
 from Game import Game
 import pygame
 

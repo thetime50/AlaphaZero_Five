@@ -1,5 +1,6 @@
-import torch
+# import torch
 import numpy as np
+import tensorflow as tf
 
 vecs = [(1,0),(0,1),(1,1),(1,-1)]
 
@@ -44,19 +45,33 @@ class Game():
         g.board = np.copy(self.board)
         return g
     
-    def get_state(self,sym:int,flag=True) -> torch.tensor:     #二通道，自己，对手,sym是要取得状态的人的颜色,flag为是否添加批次
-        out = torch.zeros(2, Game.size, Game.size,dtype=torch.float)
+    # def get_state(self,sym:int,flag=True) -> torch.tensor:     #二通道，自己，对手,sym是要取得状态的人的颜色,flag为是否添加批次
+    #     out = torch.zeros(2, Game.size, Game.size,dtype=torch.float)
+    #     for i in range(Game.size):
+    #         for j in range(Game.size):
+    #             p = self.board[i][j]
+    #             if p == 0:
+    #                continue 
+    #             index = 0 if p == sym else 1
+    #             out[index][i][j] = 1
+    #     if flag:
+    #         out = out.unsqueeze(0)
+    #     return out
+    def get_state(self, sym: int, flag=True) -> tf.Tensor:
+        out = np.zeros((2, Game.size, Game.size), dtype=np.float32)
         for i in range(Game.size):
             for j in range(Game.size):
                 p = self.board[i][j]
                 if p == 0:
-                   continue 
+                    continue
                 index = 0 if p == sym else 1
                 out[index][i][j] = 1
+        
         if flag:
-            out = out.unsqueeze(0)
-        return out
-            
+            out = np.expand_dims(out, axis=0)  # 添加批次维度
+        
+        return tf.convert_to_tensor(out, dtype=tf.float32)
+    
     @staticmethod
     def legal_index(i:int,j:int)->bool:                #返回一个坐标是否合法
         return i < Game.size and i >= 0 and j >= 0 and j < Game.size

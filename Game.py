@@ -57,18 +57,24 @@ class Game():
     #     if flag:
     #         out = out.unsqueeze(0)
     #     return out
+    
+    # tf数据形状变一下
     def get_state(self, sym: int, flag=True) -> tf.Tensor:
-        out = np.zeros((2, Game.size, Game.size), dtype=np.float32)
-        for i in range(Game.size):
-            for j in range(Game.size):
-                p = self.board[i][j]
-                if p == 0:
-                    continue
-                index = 0 if p == sym else 1
-                out[index][i][j] = 1
+        # 创建形状为 [Game.size, Game.size, 2] 的数组
+        out = np.zeros((Game.size, Game.size, 2), dtype=np.float32)
+        
+        # 使用向量化操作替代循环
+        board_array = self.board
+        
+        # 第一通道: 当前玩家的棋子位置
+        out[:, :, 0] = (board_array == sym).astype(np.float32)
+        
+        # 第二通道: 对手的棋子位置
+        out[:, :, 1] = (board_array == (3 - sym)).astype(np.float32)
         
         if flag:
-            out = np.expand_dims(out, axis=0)  # 添加批次维度
+            # 添加批次维度 [batch, height, width, channels]
+            out = np.expand_dims(out, axis=0)
         
         return tf.convert_to_tensor(out, dtype=tf.float32)
     

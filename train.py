@@ -28,8 +28,8 @@ def one_game(show:bool):
             
 
         buffer[sym - 1].append({
-            "state" : game.get_state(tree.sym).tolist(),
-            "search_rate" : search_rate.tolist(),
+            "state" : game.get_state(tree.sym).numpy(),
+            "search_rate" : search_rate,
             "win_rate" : tree.get_win_rate()
         })       
 
@@ -43,6 +43,8 @@ def one_game(show:bool):
         _,end = game.put(i,j,tree.sym)
             
         sym = 3-sym
+        if(step):
+            print(f"\rstep: {step} {len(tree.nodes)}")
     #加入终局
     buffer[sym - 1].append({
         "state" : game.get_state(sym).tolist(),
@@ -74,11 +76,13 @@ def one_game(show:bool):
             
 
 if __name__ == "__main__":
-    for i in range(100000):
-        print(f"第{i}局")
+    total = 100000
+    for i in range(total):
+        print(f"第{i}/{total}局")
         show = True if i%10 == 0 else False
         one_game(show)
         if i >= 10 and i % 10 == 0:
+            print(f"训练")
             net.model.train_model(2000)
         if i%300 == 0  and i > 0:
             with open("data/d1.json", "w", encoding="utf-8") as f:

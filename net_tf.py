@@ -12,34 +12,19 @@ use_noise = True
 class ResidualBlock(layers.Layer):
     def __init__(self, channels):
         super(ResidualBlock, self).__init__()
-        self.conv1 = layers.Conv2D(channels, kernel_size=3, padding='same', use_bias=False)
-        self.bn1 = layers.BatchNormalization()
+        self.channels = channels
 
     def call(self, x):
         identity = x
-        out = self.bn1(self.conv1(x))
+        x = layers.Conv2D(self.channels, kernel_size=3, padding='same', use_bias=False)(x)
+        out = layers.BatchNormalization()(x)
         out += identity
         return tf.nn.relu(out)
 
 class Alpha0_Module(Model):
     def __init__(self):
         super(Alpha0_Module, self).__init__()
-        self.device = '/GPU:0' if tf.config.list_physical_devices('GPU') else '/CPU:0'
-        
-        # backbone
-        self.conv1 = layers.Conv2D(64, kernel_size=3, padding='same', activation='relu')
-        self.res1 = ResidualBlock(64)
-        self.conv2 = layers.Conv2D(128, kernel_size=3, padding='same', activation='relu')
-        self.res2 = ResidualBlock(128)
-
-        # policy head
-        self.policy_conv = layers.Conv2D(1, kernel_size=1)
-        self.policy_flatten = layers.Flatten()
-
-        # value head
-        self.value_pool = layers.GlobalAveragePooling2D()
-        self.value_fc1 = layers.Dense(128, activation='relu')
-        self.value_fc2 = layers.Dense(1, activation='tanh')
+        # self.device = '/GPU:0' if tf.config.list_physical_devices('GPU') else '/CPU:0'
 
         # 优化器和损失函数
         self.optimizer = tf.keras.optimizers.Adam(learning_rate=0.001)
@@ -75,19 +60,19 @@ class Alpha0_Module(Model):
 
     def call(self, x):
         # backbone
-        x = self.conv1(x)
-        x = self.res1(x)
-        x = self.conv2(x)
-        x = self.res2(x)
+        x = layers.Conv2D(64, kernel_size=3, padding='same', activation='relu')(x)
+        x = ResidualBlock(64)(x)
+        x = layers.Conv2D(128, kernel_size=3, padding='same', activation='relu')(x)
+        x = ResidualBlock(128)(x)
 
         # policy head
-        p = self.policy_conv(x)
-        policy_logits = self.policy_flatten(p)
+        p = layers.Conv2D(1, kernel_size=1)(x)
+        policy_logits = layers.Flatten()(p)
 
         # value head
-        v = self.value_pool(x)
-        v = self.value_fc1(v)
-        value = self.value_fc2(v)
+        v = layers.GlobalAveragePooling2D()(x)
+        v = layers.Dense(128, activation='relu')(v)
+        value = layers.Dense(1, activation='tanh')(v)
 
         return policy_logits, value
 
@@ -172,17 +157,19 @@ class Alpha0_Node(Node):
         
         if self.fnode is None:  # 祖宗节点只能单独计算
             state = self.game.get_state(self.sym)
-            state = np.expand_dims(state, axis=0)  # 添加批次维度
+            # state = np.expand_dims(state, axis=0)  # 添加批次维度
             
             self.policy_out, self.value_out = self.model(state)
             self.policy_out = self.policy_out[0].numpy()
             self.value_out = self.value_out[0][0].numpy()
             
             # 屏蔽已有棋子的位置
-            for i in range(Game.size):
-                for j in range(Game.size):
-                    if not self.game.board[i][j] == 0:
-                        self.policy_out[i * Game.size + j] = -1e9
+            # for i in range(Game.size):
+            #     for j in range(Game.size):
+            #         if not self.game.board[i][j] == 0:
+            #             self.policy_out[i * Game.size + j] = -1e9
+            occupied_indices = np.flatnonzero(self.game.board != 0)
+            self.policy_out[occupied_indices] = -1e9
             
             # 应用softmax
             self.policy_out = tf.nn.softmax(self.policy_out).numpy()

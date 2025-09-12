@@ -28,7 +28,7 @@ def one_game(show:bool):
             
 
         buffer[sym - 1].append({
-            "state" : game.get_state(tree.sym).numpy(),
+            "state" : game.get_state(tree.sym,False).numpy(),
             "search_rate" : search_rate,
             "win_rate" : tree.get_win_rate()
         })       
@@ -44,11 +44,12 @@ def one_game(show:bool):
             
         sym = 3-sym
         if(step):
-            print(f"\rstep: {step} {len(tree.nodes)}")
+            print(f"\rstep: {step}, node: ({node.i},{node.j}) {node.num}   ",end='')
+    print('')
     #加入终局
     buffer[sym - 1].append({
-        "state" : game.get_state(sym).tolist(),
-        "search_rate" : np.zeros((Game.size,Game.size)).tolist(),
+        "state" : game.get_state(sym,False).numpy(),
+        "search_rate" : np.zeros((Game.size,Game.size)),
         "win_rate" : -1 if end == 1 else 0#对手赢了
     })
 
@@ -84,6 +85,6 @@ if __name__ == "__main__":
         if i >= 10 and i % 10 == 0:
             print(f"训练")
             net.model.train_model(2000)
-        if i%300 == 0  and i > 0:
+        if i%100 == 0  and i > 0:
             with open("data/d1.json", "w", encoding="utf-8") as f:
                 json.dump(net.model.buffers, f, ensure_ascii=False, indent=4)

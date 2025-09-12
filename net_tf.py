@@ -36,6 +36,8 @@ class Alpha0_Module(Model):
 
         # 加载模型权重
         try:
+            # 先构建模型变量
+            self.build((None,Game.size,Game.size,2))
             self.load_weights("model.h5")
             print("成功加载模型")
         except Exception as e:
@@ -85,11 +87,11 @@ class Alpha0_Module(Model):
             n1 = random.random()
             
             for data in batch:
-                state = np.array(data["state"], dtype=np.float32).reshape(2, Game.size, Game.size)
-                policy = np.array(data["search_rate"], dtype=np.float32).reshape(Game.size, Game.size)
+                state = np.array(data["state"], dtype=np.float32)
+                policy = np.array(data["search_rate"], dtype=np.float32)
 
                 # 数据增强
-                state = np.rot90(state, k=n, axes=(1, 2))
+                state = np.rot90(state, k=n, axes=(0,1))
                 policy = np.rot90(policy, k=n, axes=(0, 1))
                 if n1 < 0.5:
                     state = np.flip(state, axis=2)
@@ -119,7 +121,7 @@ class Alpha0_Module(Model):
                 value_loss = self.loss_fn(values, target_values)
                 
                 # 总损失
-                loss = policy_loss + 0.4 * value_loss
+                loss = policy_loss + 0.4 * tf.cast(value_loss, tf.float32)
 
             # 反向传播
             gradients = tape.gradient(loss, self.trainable_variables)
@@ -144,22 +146,28 @@ class Alpha0_Module(Model):
 model = Alpha0_Module()
 
 class Alpha0_Node(Node):
-    def __init__(self, i: int, j: int, sym: int, game: Game):
+    def __init__(self, i: int, j: int, sym: int, game: Game,board=None,policy_out=None,value_out=None):
         super().__init__()
         self.i, self.j, self.sym = i, j, sym
         self.game: Game = game.clone()
         self.end = 0  # 1输, 2平, 3赢
         self.model = model
         
+        if board is not None:
+            self.board = board
+            self.game.p_num += 1
+            self.end = self.game.check_down(self.i, self.j, 3 - self.sym)
+
         # 如果不是根节点，先把落子执行到棋盘
-        if self.i is not None:
+        elif self.i is not None:
             _, self.end = self.game.put(self.i, self.j, 3 - self.sym)
         
         if self.fnode is None:  # 祖宗节点只能单独计算
             state = self.game.get_state(self.sym)
             # state = np.expand_dims(state, axis=0)  # 添加批次维度
             
-            self.policy_out, self.value_out = self.model(state)
+            self.policy_out, self.value_out = ([policy_out],[value_out]) if \
+                    policy_out is not None and value_out is not None else self.model(state)
             self.policy_out = self.policy_out[0].numpy()
             self.value_out = self.value_out[0][0].numpy()
             
@@ -181,21 +189,36 @@ class Alpha0_Node(Node):
             return len(self.nodes)
         
         states = []
-        for i in range(Game.size):
-            for j in range(Game.size):
-                if self.game.board[i][j] == 0:
-                    node = Alpha0_Node(i, j, 3 - self.sym, self.game)
-                    node.fnode = self
-                    self.nodes.append(node)
-                    self.unsearch_nodes.append(node)
+        # for i in range(Game.size):
+        #     for j in range(Game.size):
+        #         if self.game.board[i][j] == 0:
+        #             node = Alpha0_Node(i, j, 3 - self.sym, self.game)
+        #             node.fnode = self
+        #             self.nodes.append(node)
+        #             self.unsearch_nodes.append(node)
 
-                    if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
-                        node.value_out = -1
-                        self.end = 3
-                        self.value_out = 1
-                        return 0
+        #             if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
+        #                 node.value_out = -1
+        #                 self.end = 3
+        #                 self.value_out = 1
+        #                 return 0
 
-                    states.append(node.game.get_state(node.sym, False))
+        #             states.append(node.game.get_state(node.sym, False))
+        empty_positions,boards,states_ = self.game.get_chile_states(3 - self.sym)
+        policy_outs,value_outs = self.model(states_)
+        for point,board,policy_out,value_out in zip(empty_positions,boards,policy_outs,value_outs):
+            node = Alpha0_Node(point[0],point[1], 3 - self.sym, self.game,board,policy_out,value_out)
+            node.fnode = self
+            self.nodes.append(node)
+            self.unsearch_nodes.append(node)
+
+            if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
+                node.value_out = -1
+                self.end = 3
+                self.value_out = 1
+                return 0
+            states.append(node.game.get_state(node.sym, False))
+
         
         if states:
             states = np.array(states)

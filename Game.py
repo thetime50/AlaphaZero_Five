@@ -89,7 +89,7 @@ class Game():
         # 重复
         boards = np.repeat(self.board[np.newaxis, :, :], empty_positions.shape[0], axis=0)
         # 落子
-        boards[batch_indices, x_indices, y_indices] = sym
+        boards[batch_indices, x_indices, y_indices] = 3-sym
         
         states = self.get_state_batch(boards,sym=sym)
         return empty_positions,boards,states

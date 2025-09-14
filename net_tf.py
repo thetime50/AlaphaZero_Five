@@ -6,20 +6,23 @@ import random
 import json
 from Game import Game
 from MCTS.Tree import Node
+import os
 
 use_noise = True
 
 class ResidualBlock(layers.Layer):
     def __init__(self, channels):
         super(ResidualBlock, self).__init__()
-        self.channels = channels
+        self.conv1 = layers.Conv2D(channels, 3, padding='same', use_bias=False)
+        self.ln1 = layers.LayerNormalization()  # 使用LayerNorm替代BatchNorm
+        self.relu = layers.ReLU()
 
-    def call(self, x):
+    def call(self, x, training=False):
         identity = x
-        x = layers.Conv2D(self.channels, kernel_size=3, padding='same', use_bias=False)(x)
-        out = layers.BatchNormalization()(x)
-        out += identity
-        return tf.nn.relu(out)
+        out = self.conv1(x)
+        out = self.ln1(out)
+        out = layers.add([out, identity])
+        return self.relu(out)
 
 class Alpha0_Module(Model):
     def __init__(self):
@@ -33,6 +36,21 @@ class Alpha0_Module(Model):
         self.buffers = []
         self.buffersize = 50000
         self.bufferpointer = 0
+        
+        # backbone
+        self.conv1 = layers.Conv2D(64, 3, padding='same', activation='relu')
+        self.res1 = ResidualBlock(64)
+        self.conv2 = layers.Conv2D(128, 3, padding='same', activation='relu')
+        self.res2 = ResidualBlock(128)
+
+        # policy head
+        self.policy_conv = layers.Conv2D(1, 1)
+        self.policy_flat = layers.Flatten()
+
+        # value head
+        self.value_gap = layers.GlobalAveragePooling2D()
+        self.value_dense1 = layers.Dense(128, activation='relu')
+        self.value_dense2 = layers.Dense(1, activation='tanh')
 
         # 加载模型权重
         try:
@@ -46,9 +64,9 @@ class Alpha0_Module(Model):
         # 加载数据
         try:
             for i in range(1, 2):
-                path = f"data/d{i}.json"
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                path = f"data/d{i}.npy"
+                if os.path.exists(path):
+                    data = np.load(path, allow_pickle=True).tolist()
                     self.buffers.extend(data)
 
             self.bufferpointer = len(self.buffers)
@@ -60,21 +78,21 @@ class Alpha0_Module(Model):
         except Exception as e:
             print(f"未加载数据, 原因: {e}")
 
-    def call(self, x):
+    def call(self, x, training=False):
         # backbone
-        x = layers.Conv2D(64, kernel_size=3, padding='same', activation='relu')(x)
-        x = ResidualBlock(64)(x)
-        x = layers.Conv2D(128, kernel_size=3, padding='same', activation='relu')(x)
-        x = ResidualBlock(128)(x)
+        x = self.conv1(x)
+        x = self.res1(x,training)
+        x = self.conv2(x)
+        x = self.res2(x,training)
 
         # policy head
-        p = layers.Conv2D(1, kernel_size=1)(x)
-        policy_logits = layers.Flatten()(p)
+        p = self.policy_conv(x)
+        policy_logits = self.policy_flat(p)
 
         # value head
-        v = layers.GlobalAveragePooling2D()(x)
-        v = layers.Dense(128, activation='relu')(v)
-        value = layers.Dense(1, activation='tanh')(v)
+        v = self.value_gap(x)
+        v = self.value_dense1(v)
+        value = self.value_dense2(v)
 
         return policy_logits, value
 
@@ -154,7 +172,7 @@ class Alpha0_Node(Node):
         self.model = model
         
         if board is not None:
-            self.board = board
+            self.game.board = board
             self.game.p_num += 1
             self.end = self.game.check_down(self.i, self.j, 3 - self.sym)
 
@@ -167,7 +185,7 @@ class Alpha0_Node(Node):
             # state = np.expand_dims(state, axis=0)  # 添加批次维度
             
             self.policy_out, self.value_out = ([policy_out],[value_out]) if \
-                    policy_out is not None and value_out is not None else self.model(state)
+                    policy_out is not None and value_out is not None else self.model(state, training=False)
             self.policy_out = self.policy_out[0].numpy()
             self.value_out = self.value_out[0][0].numpy()
             
@@ -189,40 +207,43 @@ class Alpha0_Node(Node):
             return len(self.nodes)
         
         states = []
-        # for i in range(Game.size):
-        #     for j in range(Game.size):
-        #         if self.game.board[i][j] == 0:
-        #             node = Alpha0_Node(i, j, 3 - self.sym, self.game)
-        #             node.fnode = self
-        #             self.nodes.append(node)
-        #             self.unsearch_nodes.append(node)
+        for i in range(Game.size):
+            for j in range(Game.size):
+                if self.game.board[i][j] == 0:
+                    node = Alpha0_Node(i, j, 3 - self.sym, self.game)
+                    node.fnode = self
+                    self.nodes.append(node)
+                    self.unsearch_nodes.append(node)
 
-        #             if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
-        #                 node.value_out = -1
-        #                 self.end = 3
-        #                 self.value_out = 1
-        #                 return 0
+                    if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
+                        node.value_out = -1
+                        self.end = 3
+                        self.value_out = 1
+                        return 0
 
-        #             states.append(node.game.get_state(node.sym, False))
-        empty_positions,boards,states_ = self.game.get_chile_states(3 - self.sym)
-        policy_outs,value_outs = self.model(states_)
-        for point,board,policy_out,value_out in zip(empty_positions,boards,policy_outs,value_outs):
-            node = Alpha0_Node(point[0],point[1], 3 - self.sym, self.game,board,policy_out,value_out)
-            node.fnode = self
-            self.nodes.append(node)
-            self.unsearch_nodes.append(node)
+                    states.append(node.game.get_state(node.sym, False))
+        
+        # # 批量运行的结果会稍有差异 1e-5级别
+        # empty_positions,boards,states_ = self.game.get_chile_states(3 - self.sym)
+        # policy_outs,value_outs = self.model(states_, training=False)
+        # for point,board,policy_out,value_out in zip(empty_positions,boards,policy_outs,value_outs):
+        #     node = Alpha0_Node(point[0],point[1], 3 - self.sym, self.game,board,policy_out,value_out)
+        #     node.fnode = self
+        #     self.nodes.append(node)
+        #     self.unsearch_nodes.append(node)
 
-            if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
-                node.value_out = -1
-                self.end = 3
-                self.value_out = 1
-                return 0
-            states.append(node.game.get_state(node.sym, False))
+        #     if node.end == 1:  # 如果子节点赢了，证明这步棋赢了，没必要再探索
+        #         node.value_out = -1
+        #         self.end = 3
+        #         self.value_out = 1
+        #         return 0
+        #     states.append(node.game.get_state(node.sym, False))
 
         
         if states:
             states = np.array(states)
             policy, value = self.model(states, training=False)
+            # policy, value = policy_outs,value_outs # [:len(states)]
             
             # 创建掩码
             masks = []

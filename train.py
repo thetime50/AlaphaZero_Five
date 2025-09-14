@@ -5,6 +5,10 @@ from net_tf import Alpha0_Node
 import net_tf as net
 import json
 import numpy as np
+from datetime import datetime
+
+def get_time_str():
+    return datetime.now().strftime("%H:%M:%S.%f")[:-3]
 
 def one_game(show:bool):
     game = Game()
@@ -44,8 +48,8 @@ def one_game(show:bool):
             
         sym = 3-sym
         if(step):
-            print(f"\rstep: {step}, node: ({node.i},{node.j}) {node.num}   ",end='')
-    print('')
+            print(f"\r[{get_time_str()}] step: {step}, sym: {sym}, node: ({node.i},{node.j}) {node.num}   ",end='')
+
     #加入终局
     buffer[sym - 1].append({
         "state" : game.get_state(sym,False).numpy(),
@@ -69,6 +73,8 @@ def one_game(show:bool):
             reward *= 0.6
             reward = max(0.2,reward)
             buffer[sym-1][i]["win_rate"] = max(-1,buffer[sym-1][i]["win_rate"])
+    else:
+        print('未完成对局' if end == 0 else '平局' if end == 2 else f'未知结果 {end}')
 
 
     for i in buffer:
@@ -79,12 +85,11 @@ def one_game(show:bool):
 if __name__ == "__main__":
     total = 100000
     for i in range(total):
-        print(f"第{i}/{total}局")
+        print(f"[{get_time_str()}] 第{i}/{total}局")
         show = True if i%10 == 0 else False
         one_game(show)
         if i >= 10 and i % 10 == 0:
-            print(f"训练")
+            print(f"[{get_time_str()}] 训练 buffers: {len(net.model.buffers)}")
             net.model.train_model(2000)
         if i%100 == 0  and i > 0:
-            with open("data/d1.json", "w", encoding="utf-8") as f:
-                json.dump(net.model.buffers, f, ensure_ascii=False, indent=4)
+            np.save("data/d1.npy", net.model.buffers)
